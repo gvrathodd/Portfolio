@@ -117,8 +117,10 @@ export const NightSky: React.FC = () => (
     <div
       className="orb-fallback absolute top-[18%] right-[6%] size-24 rounded-full md:size-32"
       style={{
-        background: 'radial-gradient(circle at 35% 35%, #f4f9ff 0%, #d9e9fb 55%, #b9d3f0 100%)',
-        boxShadow: '0 0 80px 20px rgb(190 220 255 / 0.18)',
+        background:
+          'radial-gradient(circle at 38% 35%, #fffaf0 0%, #f7ebd2 52%, #ddd3be 86%, #c8bfa9 100%)',
+        boxShadow:
+          'inset -6px -6px 18px rgb(160 150 130 / 0.2), 0 0 110px 38px rgb(255 236 190 / 0.4), 0 0 200px 80px rgb(255 224 160 / 0.2)',
       }}
     />
   </div>

@@ -125,7 +125,7 @@
 .stars,
 .stars::after {
   position: absolute;
-  inset: 22% 0 0;
+  inset: 8% 0 0;
   z-index: -1;
   pointer-events: none;
 }
@@ -133,25 +133,40 @@
 .stars {
   background-image:
     radial-gradient(1px 1px at 23px 41px, #fff, transparent),
+    radial-gradient(1px 1px at 68px 18px, #ffe9c4, transparent),
     radial-gradient(1px 1px at 97px 131px, #dbeeff, transparent),
     radial-gradient(1.5px 1.5px at 151px 63px, #fff, transparent),
+    radial-gradient(1px 1px at 178px 104px, #fff, transparent),
     radial-gradient(1px 1px at 211px 179px, #cfe6ff, transparent),
+    radial-gradient(1.5px 1.5px at 245px 88px, #ffe9c4, transparent),
     radial-gradient(1px 1px at 267px 23px, #fff, transparent),
-    radial-gradient(1px 1px at 59px 211px, #fff, transparent);
+    radial-gradient(1px 1px at 42px 156px, #dbeeff, transparent),
+    radial-gradient(1px 1px at 59px 211px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 124px 218px, #fff, transparent),
+    radial-gradient(1px 1px at 196px 29px, #cfe6ff, transparent),
+    radial-gradient(1px 1px at 112px 79px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 276px 195px, #fff, transparent);
   background-size: 290px 240px;
-  opacity: 0.7;
+  opacity: 0.88;
 }
 
 .stars::after {
   content: "";
   background-image:
+    radial-gradient(1.5px 1.5px at 34px 52px, #ffe9c4, transparent),
     radial-gradient(1.5px 1.5px at 71px 83px, #fff, transparent),
+    radial-gradient(1px 1px at 122px 39px, #dbeeff, transparent),
     radial-gradient(1px 1px at 183px 17px, #e6f3ff, transparent),
-    radial-gradient(2px 2px at 131px 197px, #fff, transparent);
+    radial-gradient(1.5px 1.5px at 244px 118px, #fff, transparent),
+    radial-gradient(2px 2px at 131px 197px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 298px 66px, #ffe9c4, transparent),
+    radial-gradient(1px 1px at 64px 254px, #cfe6ff, transparent),
+    radial-gradient(1.5px 1.5px at 212px 268px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 336px 221px, #dbeeff, transparent);
   background-size: 360px 300px;
   inset: 0;
   will-change: opacity;
-  animation: twinkle 5s ease-in-out infinite alternate;
+  animation: twinkle 4.2s ease-in-out infinite alternate;
 }
 
 @keyframes twinkle {

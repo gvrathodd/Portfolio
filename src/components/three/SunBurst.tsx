@@ -173,15 +173,19 @@ const lightFragment = /* glsl */ `
 /* ---------------- Halo: a soft glow behind the sun, which flashes when it bursts ---------------- */
 
 const makeHaloTexture = () => {
+  const size = 128;
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  c.width = c.height = size;
   const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.3, 'rgba(255,255,255,0.5)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  // Smooth Gaussian-like falloff so there is never a visible disc edge against dark night sky
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const a = Math.exp(-t * t * 3.6) * (1 - t);
+    grad.addColorStop(t, `rgba(255,255,255,${a.toFixed(4)})`);
+  }
   g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
+  g.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -266,40 +270,60 @@ const makeStreakTexture = () => {
   return tex;
 };
 
-/** A pale moon surface: soft grey seas and scattered craters, painted once to a small canvas. */
-const makeMoonTexture = () => {
-  const w = 512, h = 256;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#eef2f9';
-  g.fillRect(0, 0, w, h);
-  const blot = (x: number, y: number, r: number, color: string) => {
-    // draw wrapped around the seam so the sphere has no visible join
-    for (const dx of [-w, 0, w]) {
-      const grad = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
-      grad.addColorStop(0, color);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(x + dx, y, r, 0, Math.PI * 2);
-      g.fill();
-    }
-  };
-  // a fixed seed keeps the moon's face the same on every visit
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 9; i++) blot(rnd() * w, 60 + rnd() * 140, 40 + rnd() * 60, 'rgba(150,162,190,0.35)');
-  for (let i = 0; i < 70; i++) {
-    const x = rnd() * w, y = 20 + rnd() * (h - 40), r = 3 + rnd() * rnd() * 16;
-    blot(x, y, r, 'rgba(120,132,160,0.45)');
-    blot(x - r * 0.25, y - r * 0.25, r * 0.6, 'rgba(255,255,255,0.5)');
+/* ---------------- Moon: procedural 3D lunar maria, crater relief, and phase lighting ---------------- */
+
+const moonVertex = /* glsl */ `
+  varying vec3 vObjPos;
+  varying vec3 vNormalV;
+  varying vec3 vViewDir;
+  void main() {
+    vObjPos = position;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormalV = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-};
+`;
+
+const moonFragment = /* glsl */ `
+  uniform float uBirth;
+  varying vec3 vObjPos;
+  varying vec3 vNormalV;
+  varying vec3 vViewDir;
+  ${noiseGLSL}
+
+  void main() {
+    vec3 p = normalize(vObjPos);
+    vec3 N = normalize(vNormalV);
+    vec3 V = normalize(vViewDir);
+
+    // Gentle, organic lunar maria (broad soft seas + fine regolith grain, no harsh bumps)
+    float maria = fbm(p * 1.7 + vec3(2.4, -1.1, 0.7));
+    float detail = fbm(p * 4.2 + vec3(-1.3, 2.8, 0.4));
+    float mariaMask = smoothstep(0.34, 0.66, maria * 0.78 + detail * 0.22);
+
+    // Warm ivory highlands + soft muted silver-taupe maria
+    vec3 highland = vec3(1.0, 0.975, 0.905);
+    vec3 sea = vec3(0.84, 0.82, 0.78);
+    vec3 albedo = mix(sea, highland, mariaMask);
+    albedo *= 0.96 + 0.06 * vnoise(p * 9.0);
+
+    // Bright full-moon illumination with subtle 3D sphericity (soft upper-right key + gentle limb falloff)
+    vec3 L = normalize(vec3(0.45, 0.35, 0.82));
+    float key = 0.88 + 0.14 * max(dot(N, L), 0.0);
+    float ndv = max(dot(N, V), 0.0);
+    // Luminous limb + strong warm atmospheric rim glow
+    float limb = mix(0.92, 1.08, pow(ndv, 0.4));
+    float rim = pow(1.0 - ndv, 2.2);
+
+    vec3 col = albedo * key * limb * 1.06;
+    col += vec3(1.0, 0.94, 0.76) * rim * 0.55;
+    // Soft luminous flash as the moon condenses from the night particles
+    col += vec3(1.0, 0.95, 0.84) * uBirth * 0.6;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
 
 export const SunBurst: React.FC = () => {
   const narrow = useThree((s) => s.size.width < 768);
@@ -307,10 +331,18 @@ export const SunBurst: React.FC = () => {
 
   const lightGeo = useMemo(() => makeLightGeometry(narrow ? 3500 : 9000), [narrow]);
   const halo = useMemo(makeHaloTexture, []);
-  const moonMap = useMemo(makeMoonTexture, []);
   const raysMap = useMemo(makeRaysTexture, []);
   const streakMap = useMemo(makeStreakTexture, []);
   useEffect(() => () => (raysMap.dispose(), streakMap.dispose()), [raysMap, streakMap]);
+  const moonMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: moonVertex,
+        fragmentShader: moonFragment,
+        uniforms: { uBirth: { value: 0 } },
+      }),
+    [],
+  );
   const domeMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -323,8 +355,7 @@ export const SunBurst: React.FC = () => {
       }),
     [],
   );
-  useEffect(() => () => domeMat.dispose(), [domeMat]);
-  useEffect(() => () => moonMap.dispose(), [moonMap]);
+  useEffect(() => () => (domeMat.dispose(), moonMat.dispose()), [domeMat, moonMat]);
   useEffect(() => () => lightGeo.dispose(), [lightGeo]);
   useEffect(() => () => halo.dispose(), [halo]);
 
@@ -412,7 +443,6 @@ export const SunBurst: React.FC = () => {
   const streak = useRef<THREE.Sprite>(null!);
   const streakMat = useRef<THREE.SpriteMaterial>(null!);
   const moon = useRef<THREE.Mesh>(null!);
-  const moonMat = useRef<THREE.MeshStandardMaterial>(null!);
   const haloMat = useRef<THREE.SpriteMaterial>(null!);
 
   // Scroll positions where each band is centred on screen, refreshed whenever the page resizes.
@@ -543,12 +573,14 @@ export const SunBurst: React.FC = () => {
     // A hard, brief flash on detonation, then a long warm afterglow
     const flash = Math.pow(Math.sin(Math.PI * seg(p, 0.5, 0.68)), 2);
     const afterglow = (1 - ease(seg(p, 0.61, 1))) * (p > 0.5 ? 1 : 0);
-    const haloOpacity = night > 0 ? 0.75 * night : p < 0.5 ? 0.75 : Math.min(1, 0.55 * afterglow + flash);
+    const haloOpacity = night > 0 ? 0.95 * night : p < 0.5 ? 0.75 : Math.min(1, 0.55 * afterglow + flash);
     const haloSize = night > 0 ? moonS : sunS;
-    haloSprite.current.position.set(cx, cy, -1.5);
-    haloSprite.current.scale.setScalar(haloSize * (4.6 + flash * 9 + afterglow * 2));
+    // Scale XY by (CAM_Z + 1.5) / CAM_Z so the z = -1.5 halo stays concentric with the z = 0 body
+    const haloDepthScale = (CAM_Z + 1.5) / CAM_Z;
+    haloSprite.current.position.set(cx * haloDepthScale, cy * haloDepthScale, -1.5);
+    haloSprite.current.scale.setScalar(haloSize * (night > 0 ? 7.2 : 4.6 + flash * 9 + afterglow * 2));
     haloMat.current.opacity = haloOpacity;
-    haloMat.current.color.copy(night > 0 ? palette[5].b : palette[0].b).lerp(goldWhite, flash);
+    haloMat.current.color.copy(night > 0 ? palette[5].b : palette[0].b).lerp(goldWhite, night > 0 ? 0.55 : flash);
 
     // ---- Shockwaves: thin rings of light racing outward, the second a beat behind -------------
     waves.current.forEach((w, n) => {
@@ -594,8 +626,8 @@ export const SunBurst: React.FC = () => {
     moon.current.visible = moonGrow > 0.001;
     moon.current.position.set(moonX, moonY, 0);
     moon.current.scale.setScalar(Math.max(moonS * moonGrow, 1e-4));
-    moon.current.rotation.y += dt * 0.05;
-    moonMat.current.emissiveIntensity = mix(1.4, 0.45, moonGrow);
+    moon.current.rotation.y += dt * 0.03;
+    moonMat.uniforms.uBirth.value = 1 - ease(seg(night, 0.35, 0.85));
 
     // ---- Light particles ----------------------------------------------------------------
     const lu = lightMat.uniforms;
@@ -664,16 +696,8 @@ export const SunBurst: React.FC = () => {
       <mesh ref={shellMesh} material={shellMat}>
         <sphereGeometry args={[1, 96, 96]} />
       </mesh>
-      <mesh ref={moon} visible={false} rotation-x={0.3}>
+      <mesh ref={moon} material={moonMat} visible={false} rotation-x={0.25}>
         <sphereGeometry args={[1, 64, 64]} />
-        <meshStandardMaterial
-          ref={moonMat}
-          map={moonMap}
-          emissiveMap={moonMap}
-          emissive="#dce8ff"
-          roughness={0.92}
-          envMapIntensity={0.6}
-        />
       </mesh>
       <mesh ref={ring}>
         <torusGeometry args={[1.62, 0.014, 12, 160]} />
